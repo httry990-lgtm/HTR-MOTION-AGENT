@@ -1,4 +1,4 @@
-# HTR Motion Agent (Android MVP)
+# HTR Motion Agent (Android MVP v0.2)
 
 An Android application for **user-supervised** interaction with Alight Motion. It uses Android's Accessibility Service, activated manually by the phone owner. An always-visible red **Stop** button is shown during execution whenever the system permits accessibility overlays.
 
@@ -28,7 +28,12 @@ Requirements: Android 8.0+, Alight Motion installed, manual Accessibility Servic
    ```json
    {"steps":[{"type":"wait","ms":1800},{"type":"tap","x":0.5,"y":0.85},{"type":"swipe","x1":0.8,"y1":0.5,"x2":0.2,"y2":0.5,"duration":450}]}
    ```
-5. Preview and explicitly approve the step count. The app launches Alight Motion and performs the limited plan. Touch **■ إيقاف HTR** to stop immediately.
+5. For a fresh project, use the launch option.
+6. To keep the current project or editor state, select **تجهيز التنفيذ داخل المشروع المفتوح**. The app **does not relaunch** Alight Motion.
+7. Switch to Alight Motion using Android Recent Apps and return to the exact edit screen. Tap the floating **▶ تشغيل HTR** button to start the armed plan. Tap **■ إيقاف HTR** to cancel.
+8. When editing text, the keyboard may come and go during app switching; if a text-edit field is not exposed via Android Accessibility, input will stop with an error. The automation does not force text into unsupported widgets.
+
+**Important behavior change in v0.2:** launching an app by its launcher intent may show its home page even if an editor is open. Use the new existing-project mode to avoid that reset. When using the new mode, the Accessibility Service only starts actions after you press the floating play button inside Alight Motion.
 
 **Important:** coordinates and element labels are UI-dependent. Start with a harmless test and inspect what the app does. Do not run recipes received from untrusted parties. No Accessibility Service can guarantee flawless interaction with every interface.
 
