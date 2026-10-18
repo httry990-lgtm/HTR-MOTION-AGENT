@@ -84,9 +84,13 @@ public class MainActivity extends Activity {
         add(planPanel, sample, 10);
         add(column, planPanel, 18);
 
-        Button run = button("▶    فتح Alight Motion وتنفيذ الخطوات", true);
-        run.setOnClickListener(v -> startPlan());
-        column.addView(run);
+        add(column, text("للعمل داخل محرر نص أو مشروع مفتوح: جهّز الخطوات، ثم انتقل إلى Alight Motion عبر التطبيقات الحديثة واضغط زر «▶ تشغيل HTR» العائم. لا تفتح Alight Motion من الزر القديم.", 13, 0xFFB9E7F2, false), 6);
+        Button resume = button("▶   تجهيز التنفيذ داخل المشروع المفتوح", true);
+        resume.setOnClickListener(v -> startPlan(true));
+        add(column, resume, 12);
+        Button run = button("فتح Alight Motion من البداية وتنفيذ الخطوات", false);
+        run.setOnClickListener(v -> startPlan(false));
+        add(column, run, 12);
         Button stop = button("■    إيقاف التنفيذ", false);
         stop.setOnClickListener(v -> {
             if (AgentService.instance != null) {
@@ -98,11 +102,11 @@ public class MainActivity extends Activity {
         });
         add(column, stop, 12);
 
-        add(column, text("النسخة 0.1 • تنفيذ محلي بلا اتصال بخادم • لا تستخدم بيانات أو مفاتيح API • تعمل داخل Alight Motion فقط", 12, 0xFF70869F, false), 18);
+        add(column, text("النسخة 0.2 • تنفيذ محلي بلا اتصال بخادم • لا تستخدم بيانات أو مفاتيح API • تعمل داخل Alight Motion فقط", 12, 0xFF70869F, false), 18);
         setContentView(scroll);
     }
 
-    private void startPlan() {
+    private void startPlan(boolean existingProject) {
         if (AgentService.instance == null) {
             new AlertDialog.Builder(this).setTitle("الخدمة غير مفعلة")
                 .setMessage("فعّل خدمة HTR Motion Agent من إعدادات إمكانية الوصول ثم ارجع إلى التطبيق.")
@@ -128,15 +132,23 @@ public class MainActivity extends Activity {
         saveInputs();
         new AlertDialog.Builder(this)
             .setTitle("السماح بالتنفيذ؟")
-            .setMessage("سيُفتح Alight Motion وتُنفّذ " + plan.size() + " خطوة مرئية. يمكنك إيقاف العملية من الزر العائم في أي لحظة. لا تتضمن هذه النسخة مولّد تصميمات مستقل بالذكاء الاصطناعي.")
-            .setPositiveButton("ابدأ", (dialog, which) -> {
+            .setMessage(existingProject
+                ? "سيتم تجهيز " + plan.size() + " خطوة فقط، ولن نعيد فتح Alight Motion. ارجع إلى محرر النصوص عبر التطبيقات الحديثة، ثم اضغط زر «▶ تشغيل HTR» العائم بعد التأكد من الشاشة."
+                : "سيُفتح Alight Motion من البداية وتُنفذ " + plan.size() + " خطوة. اختر وضع المشروع المفتوح إذا كنت تريد الاستمرار في شاشة التحرير.")
+            .setPositiveButton(existingProject ? "جهّز الخطوات" : "ابدأ", (dialog, which) -> {
                 try {
-                    AgentService.instance.startPlan(plan);
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(launch);
+                    if (existingProject) {
+                        AgentService.instance.armPlan(plan);
+                        Toast.makeText(this, "تم تجهيز الخطة. ارجع إلى Alight Motion واضغط ▶ تشغيل HTR العائم.", Toast.LENGTH_LONG).show();
+                    } else {
+                        AgentService.instance.startPlan(plan);
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(launch);
+                    }
+                    refreshStatus();
                 } catch (Exception e) {
-                    if (AgentService.instance != null) AgentService.instance.stopPlan("تعذر فتح Alight Motion.");
-                    Toast.makeText(this, "تعذر فتح التطبيق: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    if (AgentService.instance != null) AgentService.instance.stopPlan("تعذر بدء التنفيذ.");
+                    Toast.makeText(this, "تعذر تنفيذ الأمر: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             })
             .setNegativeButton("إلغاء", null).show();
