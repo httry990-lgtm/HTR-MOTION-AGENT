@@ -8,7 +8,9 @@ type Action = { type: string; [key: string]: unknown };
 type Input = { description?: unknown; media_paths?: unknown };
 
 const BUCKET = "htr-references";
-const MODEL = "gemini-2.5-flash";
+// The former 2.5 Flash model is access-limited for newly created Google projects.
+// 3.5 Flash-Lite explicitly offers free-tier text/image/video/audio input.
+const MODEL = "gemini-3.5-flash-lite";
 const MODEL_API =
   "https://generativelanguage.googleapis.com/v1beta/models/" +
   MODEL + ":generateContent";
@@ -25,8 +27,9 @@ const FILE_ENDINGS: Record<string, string[]> = {
   "audio/wav": [".wav"]
 };
 
-function error(status: number, code: string) {
-  return Response.json({ ok: false, error: code }, { status });
+function error(status: number, code: string, details?: Record<string, string | number>) {
+  // Do not return or log API key, provider's raw body, user prompt, or media content.
+  return Response.json({ ok: false, error: code, ...(details ?? {}) }, { status });
 }
 function fractional(v: unknown): boolean {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -159,7 +162,7 @@ export default {
           contents: [{ role: "user", parts }],
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: 1600,
+            maxOutputTokens: 3072,
             temperature: 0.15
           }
         }),
@@ -170,8 +173,41 @@ export default {
     } finally {
       clearTimeout(timeout);
     }
-    if (response.status === 429) return error(429, "GEMINI_FREE_LIMIT_REACHED");
-    if (!response.ok) return error(502, "GEMINI_REQUEST_FAILED");
+    if (!response.ok) {
+      // Never reflect arbitrary upstream error text. Keep only whitelisted status fields.
+      let providerReason = "UNKNOWN";
+      let providerStatus = "UNKNOWN";
+      try {
+        const data = await response.json();
+        const upstream = data?.error;
+        if (typeof upstream?.status === "string" &&
+            /^[A-Z_]{1,48}$/.test(upstream.status)) providerStatus = upstream.status;
+        const firstReason = upstream?.details?.find(
+          (item: { reason?: unknown }) => typeof item?.reason === "string"
+        )?.reason;
+        if (typeof firstReason === "string" &&
+            /^[A-Z_]{1,60}$/.test(firstReason)) providerReason = firstReason;
+      } catch { /* Google may return an HTML or empty response. */ }
+      console.warn("HTR provider rejected Gemini request", {
+        httpStatus: response.status, providerStatus, providerReason,
+        model: MODEL
+      });
+      if (response.status === 429 || providerStatus === "RESOURCE_EXHAUSTED")
+        return error(429, "GEMINI_FREE_LIMIT_REACHED", { provider_status: response.status });
+      if (response.status === 401 || providerReason === "API_KEY_INVALID")
+        return error(502, "GEMINI_KEY_INVALID", { provider_status: response.status });
+      if (response.status === 403 || providerStatus === "PERMISSION_DENIED")
+        return error(502, "GEMINI_PERMISSION_DENIED", { provider_status: response.status });
+      if (response.status === 404)
+        return error(502, "GEMINI_MODEL_NOT_AVAILABLE", { provider_status: response.status });
+      if (response.status === 400 && providerStatus === "FAILED_PRECONDITION")
+        return error(502, "GEMINI_FREE_TIER_NOT_AVAILABLE", { provider_status: response.status });
+      if (response.status === 400)
+        return error(502, "GEMINI_BAD_REQUEST", { provider_status: response.status });
+      return error(502, "GEMINI_PROVIDER_ERROR", {
+        provider_status: response.status, provider_code: providerReason
+      });
+    }
 
     let modelResponse: unknown;
     try {
@@ -180,13 +216,18 @@ export default {
         ?.filter((v: { text?: unknown }) => typeof v.text === "string")
         ?.map((v: { text: string }) => v.text)?.join("\n");
       modelResponse = JSON.parse(outputText);
-    } catch { return error(502, "INVALID_GEMINI_OUTPUT"); }
+    } catch {
+      console.warn("HTR Gemini JSON response could not be decoded", { model: MODEL });
+      return error(502, "INVALID_GEMINI_OUTPUT");
+    }
     if (!modelResponse || typeof modelResponse !== "object")
       return error(502, "INVALID_PLAN");
     const obj = modelResponse as Record<string, unknown>;
     const steps = validateActions(obj.steps);
-    if (!steps || typeof obj.summary !== "string" || typeof obj.notes !== "string")
+    if (!steps || typeof obj.summary !== "string" || typeof obj.notes !== "string") {
+      console.warn("HTR Gemini plan validation failed", { model: MODEL });
       return error(502, "INVALID_PLAN");
+    }
     return Response.json({
       ok: true,
       model: MODEL,
