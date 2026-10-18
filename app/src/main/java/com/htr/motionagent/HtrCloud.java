@@ -200,12 +200,55 @@ final class HtrCloud {
             }
             if (status < 200 || status >= 300) {
                 if (status == 429)
-                    throw new IllegalStateException("انتهت الحصة المجانية الحالية؛ توقف الطلب دون إعادة المحاولة.");
+                    throw new IllegalStateException("انتهت الحصة المجانية الحالية؛ لا توجد إعادة محاولة تلقائية.");
                 if (status == 401 || status == 403)
                     throw new IllegalStateException("انتهت الجلسة أو لم يتم السماح بالدخول. سجّل الدخول مجددًا.");
-                if (status == 503)
-                    throw new IllegalStateException("الخادم لم يؤكد جاهزية الحساب المجاني.");
-                throw new IllegalStateException("فشل طلب الخادم (HTTP " + status + ").");
+                String safeCode = "";
+                try { safeCode = new JSONObject(response).optString("error", ""); }
+                catch (Exception ignored) { /* Never display raw remote response. */ }
+                String explanation;
+                switch (safeCode) {
+                    case "GEMINI_KEY_INVALID":
+                        explanation = "مفتاح Gemini في الخادم غير صالح أو منتهي. افحصه في Google AI Studio.";
+                        break;
+                    case "GEMINI_PERMISSION_DENIED":
+                        explanation = "رفضت Google صلاحيات مفتاح Gemini. تحقق من نوع المفتاح وقيوده.";
+                        break;
+                    case "GEMINI_MODEL_NOT_AVAILABLE":
+                        explanation = "نموذج Gemini غير متاح لهذا المشروع حاليًا.";
+                        break;
+                    case "GEMINI_FREE_TIER_NOT_AVAILABLE":
+                        explanation = "لم تسمح Google باستخدام الحصة المجانية لهذا الطلب. لن نفعّل أي فوترة.";
+                        break;
+                    case "GEMINI_BAD_REQUEST":
+                        explanation = "رفضت Google تنسيق الطلب. يجب تحديث مخطط الخادم.";
+                        break;
+                    case "GEMINI_FREE_LIMIT_REACHED":
+                    case "FREE_QUOTA_REACHED":
+                        explanation = "وصلنا لحد الطلبات المجاني. لا تحاول تكرار الطلب كثيرًا.";
+                        break;
+                    case "INVALID_GEMINI_OUTPUT":
+                    case "INVALID_PLAN":
+                        explanation = "عاد Gemini بنتيجة غير قابلة للتحويل إلى خطوات. يحتاج الخادم لتصحيح التنسيق.";
+                        break;
+                    case "GEMINI_CONNECTION_FAILED":
+                    case "GEMINI_PROVIDER_ERROR":
+                    case "GEMINI_REQUEST_FAILED":
+                        explanation = "حدث خلل أثناء اتصال Supabase بـGemini. تحقق من سجل وظيفة motion-plan.";
+                        break;
+                    case "FREE_TIER_NOT_CONFIRMED":
+                        explanation = "التحقق من إعدادات الاستخدام المجاني على الخادم غير مكتمل.";
+                        break;
+                    case "GEMINI_KEY_MISSING":
+                        explanation = "مفتاح Gemini غير موجود في أسرار Supabase.";
+                        break;
+                    default:
+                        explanation = status == 503 ? "الخادم غير جاهز حاليًا."
+                            : "فشل طلب الخادم. راجع سجل motion-plan.";
+                        break;
+                }
+                throw new IllegalStateException(explanation + " (HTTP " + status +
+                    (safeCode.isEmpty() ? "" : " — " + safeCode) + ")");
             }
             return new JSONObject(response);
         } finally { con.disconnect(); }
