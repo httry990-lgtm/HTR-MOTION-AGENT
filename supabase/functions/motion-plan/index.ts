@@ -284,8 +284,9 @@ export default {
       summary: obj.summary.slice(0, 1200),
       notes: safeNotes,
       requires_review: true,
-      steps: rejectedPlan ? [] : validSteps,
-      execution_ready: !rejectedPlan && validSteps.length > 0 && !screenUnknown,
+      // With no live screen capture, NEVER send coordinate guesses to Android.
+      steps: [],
+      execution_ready: false,
       automatic_execution: false,
       warning: "هذه خطة إبداعية؛ لا تشغّل خطوات لمس غير مؤكدة بلا مراجعة الشاشة."
     });
