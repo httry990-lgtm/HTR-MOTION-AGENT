@@ -1,4 +1,4 @@
-# HTR Motion Agent (Android MVP v0.2)
+# HTR AI Motion Agent (Android MVP v0.3)
 
 An Android application for **user-supervised** interaction with Alight Motion. It uses Android's Accessibility Service, activated manually by the phone owner. An always-visible red **Stop** button is shown during execution whenever the system permits accessibility overlays.
 
@@ -54,3 +54,13 @@ Requirements: Android 8.0+, Alight Motion installed, manual Accessibility Servic
 - Immediate visible stop control (overlay, plus the button in the activity).
 
 For a future AI phase, introduce a **separate authenticated server-side planner** that returns a validated action plan, with visual feedback and explicit user authorization; never embed provider secrets in the Android application.
+
+## v0.3 Gemini Bridge web planning (no Android API endpoint)
+
+- The **فتح مخطط HTR Gemini Bridge** button opens the existing secured /motion page in a browser. Authentication and file upload happen on that website, not inside the APK.
+- **نسخ وصف التصميم وتعليمات خطة التنفيذ** copies the local description plus the HTR JSON action schema to the clipboard. Paste it into the planner as a request for an action plan.
+- Copy the resulting JSON from the website. Tap **استيراد خطة Gemini من الحافظة** in HTR. The plan is parsed and bounded, and a separate confirmation is required to import.
+- The app executes only after a second approval and then only inside Alight Motion. The existing-editor mode has an additional floating Start button.
+- No native media upload, no Android-to-Gemini background requests, no claim of full autonomous AI editing. The server hasn't exposed a documented Android-authenticated direct API endpoint.
+- No Android INTERNET permission and no Gemini API key in the APK. The site owner must keep the server on the free tier without enabled billing. The 2/min, 10/day, 100-total limits are reported by the Sites project and have not been exhaustively verified from Android.
+- To deliver native automation in a future release, the server needs an authenticated, documented endpoint with scoped user tokens, strict quotas and secure upload semantics, plus iterative screen feedback from Android.
