@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HTR Motion Agent</string>
+    <string name="app_name">HTR AI Motion</string>
     <string name="accessibility_title">HTR Motion Agent - التحكم المرئي</string>
     <string name="accessibility_description">ينفذ ضغطات وسحبات داخل Alight Motion فقط بعد موافقة المستخدم، مع زر إيقاف مرئي. لا يعمل دون تفعيل يدوي لخدمة إمكانية الوصول.</string>
 </resources>
