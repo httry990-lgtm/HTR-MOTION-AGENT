@@ -204,7 +204,7 @@ public class AgentService extends AccessibilityService {
 
     private AccessibilityNodeInfo findTargetRoot() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null && TARGET.contentEquals(root.getPackageName())) return root;
+        if (root != null && TARGET.equals(String.valueOf(root.getPackageName()))) return root;
         // The keyboard may be the active window. Search visible app windows
         // without interacting with any unrelated app or keyboard elements.
         List<AccessibilityWindowInfo> windows = getWindows();
@@ -212,7 +212,7 @@ public class AgentService extends AccessibilityService {
             for (AccessibilityWindowInfo window : windows) {
                 if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 AccessibilityNodeInfo current = window.getRoot();
-                if (current != null && TARGET.contentEquals(current.getPackageName()))
+                if (current != null && TARGET.equals(String.valueOf(current.getPackageName())))
                     return current;
             }
         }
