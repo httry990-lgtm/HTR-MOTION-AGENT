@@ -290,18 +290,26 @@ public class SimpleActivity extends Activity {
         new Thread(() -> {
             try {
                 HtrCloud.PlanResult reply = HtrCloud.requestPlan(this, session, idea, media);
-                List<Plan.Step> steps = Plan.parse(reply.jsonSteps);
+                List<Plan.Step> steps = reply.count > 0 ?
+                    Plan.parse(reply.jsonSteps) : new ArrayList<>();
                 runOnUiThread(() -> {
-                    busy = false; generate.setEnabled(true);
-                    reviewedPlan = steps;
-                    status.setText("تم إنشاء خطة من " + reply.count + " خطوة. لا يبدأ أي تنفيذ تلقائيًا.");
-                    runSample.setVisibility(View.VISIBLE);
+                    busy = false;
+                    generate.setEnabled(true);
+                    reviewedPlan = steps.isEmpty() ? null : steps;
+                    if (steps.isEmpty()) {
+                        status.setText("اكتمل تحليل الفكرة. لا توجد ضغطات آمنة للتنفيذ بعد.");
+                        runSample.setVisibility(View.GONE);
+                    } else {
+                        status.setText("تم تحليل الفكرة وتجهيز " + steps.size() + " خطوات تجريبية للمراجعة.");
+                        runSample.setVisibility(View.VISIBLE);
+                    }
                     new AlertDialog.Builder(this)
-                        .setTitle("خطة التصميم جاهزة")
-                        .setMessage(reply.summary + "\n\n" + reply.notes
-                            + "\n\nعدد الخطوات: " + steps.size()
-                            + "\n\nقد يخطئ Gemini في معرفة أماكن الأزرار. التنفيذ التجريبي يتطلب موافقتك.")
-                        .setPositiveButton("فهمت", null).show();
+                        .setTitle(steps.isEmpty() ? "فكرة التصميم جاهزة" : "مراجعة خطوات التصميم")
+                        .setMessage(reply.summary + "\n\n" + reply.notes +
+                            (steps.isEmpty()
+                                ? "\n\nلم تُرسل أوامر لمس، لأن Gemini لا يرى شاشة Alight Motion الحالية. يمكنك الاستفادة من الوصف الإبداعي؛ والتحكم البصري الآلي لم يُفعّل بعد."
+                                : "\n\nعدد الخطوات: " + steps.size() + " (تتطلب مراجعتك)."))
+                        .setPositiveButton("حسنًا", null).show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {

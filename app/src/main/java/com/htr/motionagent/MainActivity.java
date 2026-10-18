@@ -303,9 +303,18 @@ public class MainActivity extends Activity {
     private void showCloudPlan(HtrCloud.PlanResult plan) {
         cloudBusy = false;
         aiButton.setEnabled(true);
-        cloudStatus.setText("استلمت خطة Gemini: " + plan.count + " خطوات. لم يبدأ أي تنفيذ.");
+        cloudStatus.setText(plan.count == 0
+            ? "وصل تحليل التصميم؛ دون أوامر لمس غير مؤكدة."
+            : "استلمت خطة Gemini: " + plan.count + " خطوات. لم يبدأ أي تنفيذ.");
         String summary = plan.summary.isEmpty() ? "لا يوجد ملخص." : plan.summary;
         String notes = plan.notes.isEmpty() ? "" : "\n\nتنبيهات: " + plan.notes;
+        if (plan.count == 0) {
+            new AlertDialog.Builder(this)
+                .setTitle("خطة التصميم جاهزة")
+                .setMessage(summary + notes + "\n\nلم تصدر خطوات تحكم؛ يلزم التحقق من شاشة Alight Motion.")
+                .setPositiveButton("حسنًا", null).show();
+            return;
+        }
         new AlertDialog.Builder(this)
             .setTitle("مراجعة خطة Gemini")
             .setMessage(summary + notes + "\n\nعدد الخطوات: " + plan.count

@@ -142,10 +142,18 @@ final class HtrCloud {
         JSONObject candidate = new JSONObject();
         candidate.put("steps", steps);
         String planText = candidate.toString(2);
-        // The local action validator is the final defense, not model promises.
-        List<Plan.Step> verified = Plan.parse(planText);
+        // A creative plan can legitimately contain ZERO actions if Gemini has not
+        // seen the current Alight Motion screen. That is NOT an error.
+        // Validate all nonempty action sequences before displaying them.
+        int verifiedCount = steps.length() == 0 ? 0 : Plan.parse(planText).size();
+        if (!response.optBoolean("execution_ready", false)) {
+            steps = new JSONArray();
+            candidate.put("steps", steps);
+            planText = candidate.toString(2);
+            verifiedCount = 0;
+        }
         return new PlanResult(response.optString("summary", ""),
-                response.optString("notes", ""), planText, verified.size());
+                response.optString("notes", ""), planText, verifiedCount);
     }
 
     private static byte[] readLimited(Context ctx, Uri uri, int max) throws Exception {
