@@ -1,0 +1,27 @@
+name: Check Free Gemini Backend
+on:
+  push:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-check.yml'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Validate TypeScript without deploying
+        run: deno check supabase/functions/motion-plan/index.ts
+      - name: Assert server has no embedded secrets
+        shell: bash
+        run: |
+          if git grep -n -E '(AIza[0-9A-Za-z_-]{20,}|sb_secret_[0-9A-Za-z_-]{10,}|sk-[a-zA-Z0-9]{20,})' -- supabase; then
+            echo "Possible credential accidentally committed"; exit 1
+          fi
