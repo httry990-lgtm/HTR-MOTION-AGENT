@@ -6,6 +6,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.text.InputType;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.List;
+import java.util.ArrayList;
 
 public class MainActivity extends Activity {
     private static final String TARGET = "com.alightcreative.motion";
@@ -32,6 +35,15 @@ public class MainActivity extends Activity {
     private EditText briefInput;
     private EditText stepsInput;
     private TextView statusView;
+    private EditText emailInput;
+    private EditText passwordInput;
+    private TextView cloudStatus;
+    private TextView mediaStatus;
+    private Button aiButton;
+    private volatile boolean cloudBusy;
+    private HtrCloud.Session cloudSession;
+    private final ArrayList<HtrCloud.Media> attachedMedia = new ArrayList<>();
+    private static final int PICK_MEDIA = 481;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -77,8 +89,47 @@ public class MainActivity extends Activity {
         add(goalPanel, briefInput, 10);
         add(column, goalPanel, 18);
 
+        LinearLayout cloudPanel = panel();
+        cloudPanel.addView(text("03   Gemini المباشر — مجاني ومحدود", 16, WHITE, true));
+        add(cloudPanel, text("سجّل حسابًا بالبريد وكلمة المرور عبر Supabase. كلمة المرور ومفتاح الدخول لا يُحفظان في ملفات الجهاز؛ تنتهي الجلسة عند إغلاق التطبيق بالكامل.", 12, 0xFF95AAC3, false), 7);
+        emailInput = editor("البريد الإلكتروني", 54);
+        emailInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        emailInput.setSingleLine(true);
+        emailInput.setTextDirection(View.TEXT_DIRECTION_LTR);
+        emailInput.setText(getPreferences(0).getString("cloud_email", ""));
+        add(cloudPanel, emailInput, 8);
+        passwordInput = editor("كلمة المرور", 54);
+        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordInput.setSingleLine(true);
+        passwordInput.setTextDirection(View.TEXT_DIRECTION_LTR);
+        add(cloudPanel, passwordInput, 8);
+        Button loginButton = button("تسجيل الدخول", true);
+        loginButton.setOnClickListener(v -> signInCloud(false));
+        add(cloudPanel, loginButton, 9);
+        Button registerButton = button("إنشاء حساب مجاني بالبريد", false);
+        registerButton.setOnClickListener(v -> signInCloud(true));
+        add(cloudPanel, registerButton, 8);
+        cloudStatus = text("غير متصل — يتطلب تسجيل الدخول.", 12, 0xFF95AAC3, false);
+        add(cloudPanel, cloudStatus, 10);
+        Button attachButton = button("إرفاق صورة أو فيديو أو ملف صوتي", false);
+        attachButton.setOnClickListener(v -> openMediaPicker());
+        add(cloudPanel, attachButton, 10);
+        Button clearButton = button("مسح المرفقات المختارة", false);
+        clearButton.setOnClickListener(v -> {
+            attachedMedia.clear();
+            updateMediaStatus();
+        });
+        add(cloudPanel, clearButton, 7);
+        mediaStatus = text("المرفقات: 0 من 3 — الحد 6 MiB لكل ملف، 8 MiB إجمالًا.", 12, 0xFF95AAC3, false);
+        add(cloudPanel, mediaStatus, 8);
+        aiButton = button("✦  تحليل الفكرة مع Gemini واستلام الخطة", true);
+        aiButton.setOnClickListener(v -> requestCloudPlan());
+        add(cloudPanel, aiButton, 10);
+        add(cloudPanel, text("التحليل قد يرسل وصفك ومرفقاتك إلى Google. لا توجد إعادة محاولة تلقائية، وتتوقف الخدمة عند انتهاء الحصة. يجب مراجعة الخطوات والموافقة عليها قبل اللمس.", 12, 0xFF95AAC3, false), 9);
+        add(column, cloudPanel, 18);
+
         LinearLayout plannerPanel = panel();
-        plannerPanel.addView(text("03   تخطيط التصميم باستخدام Gemini", 16, WHITE, true));
+        plannerPanel.addView(text("04   مخطط المتصفح البديل", 16, WHITE, true));
         add(plannerPanel, text("يُفتح HTR Gemini Bridge في متصفح آمن لتسجيل الدخول ورفع الصور والفيديوهات. لا يُرسل التطبيق ملفاتك تلقائيًا ولا يحتوي على مفتاح API.", 12, 0xFF95AAC3, false), 7);
         Button planner = button("فتح مخطط HTR Gemini Bridge", true);
         planner.setOnClickListener(v -> openPlanner());
@@ -90,7 +141,7 @@ public class MainActivity extends Activity {
         add(column, plannerPanel, 18);
 
         LinearLayout planPanel = panel();
-        planPanel.addView(text("04   خطوات التنفيذ", 16, WHITE, true));
+        planPanel.addView(text("05   خطوات التنفيذ", 16, WHITE, true));
         add(planPanel, text("أوامر تجريبية: انتظر 2000 / اضغط على + / اكتب مرحباً / رجوع. للضغط بالإحداثيات أو السحب، استخدم JSON.", 12, 0xFF95AAC3, false), 8);
         stepsInput = editor("انتظر 2000\nاضغط على +", 180);
         stepsInput.setText(getPreferences(0).getString("steps", "انتظر 1800"));
@@ -122,8 +173,150 @@ public class MainActivity extends Activity {
         });
         add(column, stop, 12);
 
-        add(column, text("النسخة 0.3 • Gemini عبر متصفح محمي • التنفيذ محلي بعد موافقتك • لا يوجد مفتاح API داخل التطبيق", 12, 0xFF70869F, false), 18);
+        add(column, text("النسخة 0.4 • Gemini API عبر Supabase Auth • مفتاح Gemini على الخادم فقط • تشغيل محلي بموافقتك", 12, 0xFF70869F, false), 18);
         setContentView(scroll);
+    }
+
+    private void signInCloud(boolean register) {
+        if (cloudBusy) return;
+        final String email = emailInput.getText().toString().trim();
+        final String password = passwordInput.getText().toString();
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            emailInput.setError("أدخل بريدًا صحيحًا.");
+            return;
+        }
+        if (password.length() < 6) {
+            passwordInput.setError("كلمة المرور قصيرة جدًا.");
+            return;
+        }
+        cloudBusy = true;
+        aiButton.setEnabled(false);
+        cloudStatus.setText("جاري الاتصال الآمن بـ Supabase...");
+        new Thread(() -> {
+            try {
+                HtrCloud.Session result = HtrCloud.authenticate(email, password, register);
+                runOnUiThread(() -> {
+                    cloudSession = result;
+                    getPreferences(0).edit().putString("cloud_email", email).apply();
+                    passwordInput.setText("");
+                    cloudStatus.setText("تم تسجيل الدخول. يمكن تحليل وصف التصميم.");
+                    cloudBusy = false;
+                    aiButton.setEnabled(true);
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> {
+                    cloudSession = null;
+                    passwordInput.setText("");
+                    cloudStatus.setText(ex.getMessage());
+                    cloudBusy = false;
+                    aiButton.setEnabled(true);
+                });
+            }
+        }).start();
+    }
+
+    private void openMediaPicker() {
+        if (attachedMedia.size() >= 3) {
+            Toast.makeText(this, "احذف مرفقًا أولًا. الحد 3 ملفات.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,
+            new String[]{"image/jpeg", "image/png", "image/webp", "video/mp4", "audio/mpeg", "audio/wav"});
+        startActivityForResult(intent, PICK_MEDIA);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent result) {
+        super.onActivityResult(requestCode, resultCode, result);
+        if (requestCode != PICK_MEDIA || resultCode != RESULT_OK || result == null) return;
+        Uri uri = result.getData();
+        if (uri == null) return;
+        try {
+            HtrCloud.Media item = HtrCloud.inspect(this, uri);
+            long total = item.bytes > 0 ? item.bytes : 0;
+            for (HtrCloud.Media existing : attachedMedia)
+                if (existing.bytes > 0) total += existing.bytes;
+            if (total > HtrCloud.MAX_REQUEST_BYTES)
+                throw new IllegalArgumentException("المجموع يتجاوز 8 MiB. اضغط الملفات أولًا.");
+            for (HtrCloud.Media existing : attachedMedia)
+                if (existing.uri.equals(item.uri))
+                    throw new IllegalArgumentException("هذا الملف مُرفق بالفعل.");
+            attachedMedia.add(item);
+            updateMediaStatus();
+        } catch (Exception ex) {
+            new AlertDialog.Builder(this)
+                .setTitle("تعذر إضافة الملف")
+                .setMessage(ex.getMessage())
+                .setPositiveButton("حسنًا", null).show();
+        }
+    }
+
+    private void updateMediaStatus() {
+        StringBuilder label = new StringBuilder("المرفقات: ")
+            .append(attachedMedia.size()).append(" من 3");
+        for (HtrCloud.Media item : attachedMedia)
+            label.append("\n• ").append(item.name == null ? "ملف" : item.name);
+        mediaStatus.setText(label.toString());
+    }
+
+    private void requestCloudPlan() {
+        if (cloudBusy) return;
+        final HtrCloud.Session session = cloudSession;
+        if (session == null) {
+            Toast.makeText(this, "سجل الدخول إلى Supabase أولًا.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String brief = briefInput.getText().toString().trim();
+        if (brief.length() < 10 || brief.length() > 4000) {
+            briefInput.setError("اكتب فكرة التصميم من 10 إلى 4000 حرف.");
+            return;
+        }
+        final ArrayList<HtrCloud.Media> refs = new ArrayList<>(attachedMedia);
+        new AlertDialog.Builder(this)
+            .setTitle("إرسال الوصف والمرفقات إلى Gemini؟")
+            .setMessage("سيتم إرسال وصف التصميم و" + refs.size() +
+                " مرفق عبر Supabase إلى Google. قد تستخدم Google البيانات في خطتها المجانية لتحسين خدماتها. لن نفعّل أي خدمة مدفوعة، وستراجع الخطة قبل بدء التنفيذ.")
+            .setPositiveButton("تحليل الفكرة", (d, choice) -> {
+                cloudBusy = true;
+                aiButton.setEnabled(false);
+                cloudStatus.setText("جاري رفع الملفات وتحليل الفكرة، انتظر...");
+                saveInputs();
+                new Thread(() -> {
+                    try {
+                        HtrCloud.PlanResult result =
+                            HtrCloud.requestPlan(this, session, brief, refs);
+                        runOnUiThread(() -> showCloudPlan(result));
+                    } catch (Exception ex) {
+                        runOnUiThread(() -> {
+                            cloudStatus.setText("تعذر التخطيط: " + ex.getMessage());
+                            cloudBusy = false;
+                            aiButton.setEnabled(true);
+                        });
+                    }
+                }).start();
+            })
+            .setNegativeButton("إلغاء", null).show();
+    }
+
+    private void showCloudPlan(HtrCloud.PlanResult plan) {
+        cloudBusy = false;
+        aiButton.setEnabled(true);
+        cloudStatus.setText("استلمت خطة Gemini: " + plan.count + " خطوات. لم يبدأ أي تنفيذ.");
+        String summary = plan.summary.isEmpty() ? "لا يوجد ملخص." : plan.summary;
+        String notes = plan.notes.isEmpty() ? "" : "\n\nتنبيهات: " + plan.notes;
+        new AlertDialog.Builder(this)
+            .setTitle("مراجعة خطة Gemini")
+            .setMessage(summary + notes + "\n\nعدد الخطوات: " + plan.count
+                + "\n\nهذه الخطة لا تعني أن Gemini يرى شاشة هاتفك. راجع الإحداثيات قبل تنفيذها.")
+            .setPositiveButton("عرض الخطوات للمراجعة", (d, which) -> {
+                stepsInput.setText(plan.jsonSteps);
+                saveInputs();
+                Toast.makeText(this, "تم إدخال الخطة. اختر تشغيل المشروع المفتوح عند الاستعداد.", Toast.LENGTH_LONG).show();
+            })
+            .setNegativeButton("تجاهل الخطة", null)
+            .show();
     }
 
     private void openPlanner() {
