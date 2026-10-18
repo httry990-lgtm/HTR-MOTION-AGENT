@@ -33,12 +33,13 @@ public class SimpleActivity extends Activity {
     private static final int TEXT = 0xFFF1F7FF;
     private static final int MUTED = 0xFFA7BED3;
     private static final int PICK = 67;
+    private static final int PICK_SCREENSHOT = 68;
 
     private final ArrayList<HtrCloud.Media> files = new ArrayList<>();
     private HtrCloud.Session session;
     private EditText prompt;
     private TextView status, uploadLabel, accountLabel;
-    private Button generate, runSample;
+    private Button generate, runSample, accountButton;
     private volatile boolean busy;
     private List<Plan.Step> reviewedPlan;
 
@@ -121,8 +122,8 @@ public class SimpleActivity extends Activity {
         scroller.addView(screen);
         TextView brand = text("H T R    /    A I   M O T I O N", 12, CYAN, true);
         add(screen, brand, 0);
-        add(screen, text("من الفكرة إلى الحركة", 28, TEXT, true), 9);
-        add(screen, text("اكتب فكرتك وأرفق الملفات إن أردت. Gemini يساعدك في تخطيط التصميم داخل Alight Motion.", 14, MUTED, false), 9);
+        add(screen, text("صمّم فكرتك بسهولة", 28, TEXT, true), 9);
+        add(screen, text("فكرتك + ملفاتك + لقطة شاشة اختيارية، ويحضر Gemini تصور التصميم بخطوة واحدة.", 14, MUTED, false), 9);
 
         LinearLayout editor = panel();
         add(editor, text("فكرة التصميم", 16, TEXT, true), 0);
@@ -141,6 +142,10 @@ public class SimpleActivity extends Activity {
         Button attach = button("＋  إضافة صورة / فيديو / موسيقى", false);
         attach.setOnClickListener(v -> selectFile());
         add(editor, attach, 14);
+        Button screenshot = button("▣  إضافة لقطة من شاشة Alight Motion", false);
+        screenshot.setOnClickListener(v -> selectScreenshot());
+        add(editor, screenshot, 9);
+        add(editor, text("لتوضيح وضع المحرر: افتح Alight Motion، التقط صورة للشاشة بنفسك، ثم اخترها هنا. لا يتم تصوير الشاشة تلقائيًا.", 12, MUTED, false), 8);
         uploadLabel = text("", 12, MUTED, false);
         add(editor, uploadLabel, 8);
         Button clearFiles = button("مسح المرفقات", false);
@@ -153,15 +158,15 @@ public class SimpleActivity extends Activity {
         accountPanel.addView(text("الحساب والاتصال", 15, TEXT, true));
         accountLabel = text(session == null ? "غير متصل • سجل الدخول مرة واحدة لكل تشغيل" : "تم الاتصال بحسابك", 12, session == null ? MUTED : CYAN, false);
         add(accountPanel, accountLabel, 7);
-        Button login = button(session == null ? "تسجيل دخول Supabase" : "تبديل الحساب", false);
-        login.setOnClickListener(v -> showLoginDialog());
-        add(accountPanel, login, 9);
+        accountButton = button(session == null ? "تسجيل الدخول" : "تبديل الحساب", false);
+        accountButton.setOnClickListener(v -> showLoginDialog());
+        add(accountPanel, accountButton, 9);
         Button access = button("إذن التحكم في Alight Motion", false);
         access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         add(accountPanel, access, 8);
         add(screen, accountPanel, 15);
 
-        generate = button("✦  حضّر التصميم بالذكاء الاصطناعي", true);
+        generate = button("✦  حضّر فكرة التصميم", true);
         generate.setOnClickListener(v -> generate());
         add(screen, generate, 20);
         status = text("جاهز. لا يبدأ التحكم بالهاتف إلا بعد موافقتك.", 13, MUTED, false);
@@ -172,7 +177,7 @@ public class SimpleActivity extends Activity {
         runSample.setOnClickListener(v -> startReviewedPlan());
         add(screen, runSample, 16);
 
-        add(screen, text("التنفيذ التجريبي يتوقف عند أول خطأ أو بعد خطوات محدودة. ميزة فهم الشاشة تلقائيًا لا تزال تحت التطوير.", 12, 0xFF829AAE, false), 18);
+        add(screen, text("الصور والموسيقى تُرفع بموافقتك إلى Supabase ثم Gemini. لقطات شاشة Android التلقائية والتحكم البصري المستقل غير مفعّلين.", 12, 0xFF829AAE, false), 18);
         Button advanced = button("أدوات متقدمة (اختياري)", false);
         advanced.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)));
         add(screen, advanced, 14);
@@ -197,11 +202,27 @@ public class SimpleActivity extends Activity {
             new String[]{"image/jpeg","image/png","image/webp","video/mp4","audio/mpeg","audio/wav"});
         startActivityForResult(picker, PICK);
     }
+    private void selectScreenshot() {
+        if (files.size() >= 3) {
+            Toast.makeText(this, "الحد الأقصى 3 مرفقات.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("image/*");
+        picker.putExtra(Intent.EXTRA_MIME_TYPES,
+            new String[]{"image/jpeg", "image/png", "image/webp"});
+        startActivityForResult(picker, PICK_SCREENSHOT);
+    }
+
     @Override protected void onActivityResult(int rc, int code, Intent data) {
         super.onActivityResult(rc, code, data);
-        if (rc != PICK || code != RESULT_OK || data == null || data.getData() == null) return;
+        if ((rc != PICK && rc != PICK_SCREENSHOT) || code != RESULT_OK ||
+            data == null || data.getData() == null) return;
         try {
             HtrCloud.Media item = HtrCloud.inspect(this, data.getData());
+            if (rc == PICK_SCREENSHOT && !item.mimeType.startsWith("image/"))
+                throw new IllegalArgumentException("اختر لقطة شاشة PNG أو JPG أو WebP.");
             long total = Math.max(0, item.bytes);
             for (HtrCloud.Media existing : files) {
                 if (existing.uri.equals(item.uri)) throw new IllegalArgumentException("الملف مضاف مسبقًا.");
@@ -258,6 +279,7 @@ public class SimpleActivity extends Activity {
                     getPreferences(0).edit().putString("cloud_email", email.trim()).apply();
                     accountLabel.setText("متصل — حسابك جاهز");
                     accountLabel.setTextColor(CYAN);
+                    if (accountButton != null) accountButton.setText("تبديل الحساب");
                     status.setText("تم تسجيل الدخول. اكتب فكرتك واضغط حضّر التصميم.");
                 });
             } catch (Exception e) {
@@ -304,12 +326,18 @@ public class SimpleActivity extends Activity {
                         runSample.setVisibility(View.VISIBLE);
                     }
                     new AlertDialog.Builder(this)
-                        .setTitle(steps.isEmpty() ? "فكرة التصميم جاهزة" : "مراجعة خطوات التصميم")
-                        .setMessage(reply.summary + "\n\n" + reply.notes +
-                            (steps.isEmpty()
-                                ? "\n\nلم تُرسل أوامر لمس، لأن Gemini لا يرى شاشة Alight Motion الحالية. يمكنك الاستفادة من الوصف الإبداعي؛ والتحكم البصري الآلي لم يُفعّل بعد."
-                                : "\n\nعدد الخطوات: " + steps.size() + " (تتطلب مراجعتك)."))
-                        .setPositiveButton("حسنًا", null).show();
+                        .setTitle("اكتمل تحليل فكرتك")
+                        .setMessage(reply.summary +
+                            "\n\nلا يبدأ التحكم داخل Alight Motion تلقائيًا.")
+                        .setPositiveButton("حسنًا", null)
+                        .setNeutralButton("عرض التفاصيل", (dialog, which) -> {
+                            new AlertDialog.Builder(this)
+                                .setTitle("تفاصيل التصميم المقترح")
+                                .setMessage(reply.notes + (steps.isEmpty()
+                                    ? "\n\nللقرارات الدقيقة أرفق لقطة من شاشة المحرر."
+                                    : "\n\nتحتاج خطوات اللمس إلى مراجعة قبل التشغيل."))
+                                .setPositiveButton("حسنًا", null).show();
+                        }).show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
