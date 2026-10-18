@@ -1,0 +1,3 @@
+# HTR AI Motion server. Auth is required on every planning request.
+[functions.motion-plan]
+verify_jwt = true
