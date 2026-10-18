@@ -1,0 +1,226 @@
+package com.htr.motionagent;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.List;
+
+public class MainActivity extends Activity {
+    private static final String TARGET = "com.alightcreative.motion";
+    private static final int BG = Color.rgb(8, 17, 32);
+    private static final int SURFACE = Color.rgb(17, 32, 52);
+    private static final int CYAN = Color.rgb(35, 201, 244);
+    private static final int WHITE = Color.rgb(235, 245, 255);
+    private EditText briefInput;
+    private EditText stepsInput;
+    private TextView statusView;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        buildUi();
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(20), dp(28), dp(20), dp(34));
+        column.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scroll.addView(column);
+
+        TextView eyebrow = text("HTR  /  MOTION AGENT", 12, CYAN, true);
+        eyebrow.setLetterSpacing(0.14f);
+        column.addView(eyebrow);
+        TextView title = text("صمّم وأنت تشاهد", 28, WHITE, true);
+        add(column, title, 8);
+        add(column, text("مساعد محلي للتحكم المرئي في Alight Motion. تنفَّذ اللمسات فقط بموافقتك، ويمكن إيقافها من الشاشة.", 14, 0xFF9DB2C9, false), 8);
+
+        LinearLayout stateCard = panel();
+        statusView = text("", 14, WHITE, true);
+        stateCard.addView(text("حالة التشغيل", 12, CYAN, true));
+        add(stateCard, statusView, 8);
+        add(column, stateCard, 22);
+
+        Button permission = button("01   تفعيل التحكم من إمكانية الوصول", false);
+        permission.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        column.addView(permission);
+        add(column, text("افتح إعدادات إمكانية الوصول ثم فعّل HTR Motion Agent يدويًا. يمنح هذا الإذن إمكانية قراءة أزرار الشاشة وتنفيذ اللمس.", 12, 0xFF95AAC3, false), 10);
+
+        LinearLayout goalPanel = panel();
+        goalPanel.addView(text("02   وصف التصميم", 16, WHITE, true));
+        add(goalPanel, text("هذا الوصف يُحفظ محليًا كمرجع؛ النسخة الحالية لا تحوّله تلقائيًا إلى خطة ذكاء اصطناعي.", 12, 0xFF95AAC3, false), 7);
+        briefInput = editor("مثال: إعلان تقني لزيوس، خلفية كحلية، نص أبيض، حركة ناعمة", 110);
+        briefInput.setText(getPreferences(0).getString("brief", ""));
+        add(goalPanel, briefInput, 10);
+        add(column, goalPanel, 18);
+
+        LinearLayout planPanel = panel();
+        planPanel.addView(text("03   خطوات التنفيذ", 16, WHITE, true));
+        add(planPanel, text("أوامر تجريبية: انتظر 2000 / اضغط على + / اكتب مرحباً / رجوع. للضغط بالإحداثيات أو السحب، استخدم JSON.", 12, 0xFF95AAC3, false), 8);
+        stepsInput = editor("انتظر 2000\nاضغط على +", 180);
+        stepsInput.setText(getPreferences(0).getString("steps", "انتظر 1800"));
+        stepsInput.setTextDirection(View.TEXT_DIRECTION_LTR);
+        add(planPanel, stepsInput, 10);
+        Button sample = button("إدراج نموذج JSON", false);
+        sample.setOnClickListener(v -> stepsInput.setText("{\n  \"steps\": [\n    {\"type\":\"wait\",\"ms\":1500},\n    {\"type\":\"tap\",\"x\":0.5,\"y\":0.85}\n  ]\n}"));
+        add(planPanel, sample, 10);
+        add(column, planPanel, 18);
+
+        Button run = button("▶    فتح Alight Motion وتنفيذ الخطوات", true);
+        run.setOnClickListener(v -> startPlan());
+        column.addView(run);
+        Button stop = button("■    إيقاف التنفيذ", false);
+        stop.setOnClickListener(v -> {
+            if (AgentService.instance != null) {
+                AgentService.instance.stopPlan("تم الإيقاف بطلبك.");
+                refreshStatus();
+            } else {
+                Toast.makeText(this, "الخدمة غير مفعّلة.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        add(column, stop, 12);
+
+        add(column, text("النسخة 0.1 • تنفيذ محلي بلا اتصال بخادم • لا تستخدم بيانات أو مفاتيح API • تعمل داخل Alight Motion فقط", 12, 0xFF70869F, false), 18);
+        setContentView(scroll);
+    }
+
+    private void startPlan() {
+        if (AgentService.instance == null) {
+            new AlertDialog.Builder(this).setTitle("الخدمة غير مفعلة")
+                .setMessage("فعّل خدمة HTR Motion Agent من إعدادات إمكانية الوصول ثم ارجع إلى التطبيق.")
+                .setPositiveButton("فتح الإعدادات", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("إلغاء", null).show();
+            return;
+        }
+        final List<Plan.Step> plan;
+        try {
+            plan = Plan.parse(stepsInput.getText().toString());
+        } catch (Exception e) {
+            new AlertDialog.Builder(this).setTitle("خطأ في الخطوات")
+                .setMessage(e.getMessage()).setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(TARGET);
+        if (launch == null) {
+            new AlertDialog.Builder(this).setTitle("Alight Motion غير متوفر")
+                .setMessage("ثبّت Alight Motion أولًا. لا يمكن بدء التحكم في أي تطبيق آخر.")
+                .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        saveInputs();
+        new AlertDialog.Builder(this)
+            .setTitle("السماح بالتنفيذ؟")
+            .setMessage("سيُفتح Alight Motion وتُنفّذ " + plan.size() + " خطوة مرئية. يمكنك إيقاف العملية من الزر العائم في أي لحظة. لا تتضمن هذه النسخة مولّد تصميمات مستقل بالذكاء الاصطناعي.")
+            .setPositiveButton("ابدأ", (dialog, which) -> {
+                try {
+                    AgentService.instance.startPlan(plan);
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(launch);
+                } catch (Exception e) {
+                    if (AgentService.instance != null) AgentService.instance.stopPlan("تعذر فتح Alight Motion.");
+                    Toast.makeText(this, "تعذر فتح التطبيق: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            })
+            .setNegativeButton("إلغاء", null).show();
+    }
+
+    @Override protected void onPause() { super.onPause(); saveInputs(); }
+    @Override protected void onResume() { super.onResume(); if (statusView != null) refreshStatus(); }
+
+    private void saveInputs() {
+        if (briefInput != null && stepsInput != null) {
+            getPreferences(0).edit()
+                .putString("brief", briefInput.getText().toString())
+                .putString("steps", stepsInput.getText().toString()).apply();
+        }
+    }
+    private void refreshStatus() {
+        String value = getSharedPreferences("agent", MODE_PRIVATE).getString("status", "جاهز للتحضير");
+        String service = AgentService.instance != null ? " • إذن التحكم مفعّل" : " • يحتاج تفعيل إمكانية الوصول";
+        statusView.setText(value + service);
+    }
+
+    private LinearLayout panel() {
+        LinearLayout result = new LinearLayout(this);
+        result.setOrientation(LinearLayout.VERTICAL);
+        result.setPadding(dp(18), dp(18), dp(18), dp(18));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(SURFACE);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0xFF23415F);
+        result.setBackground(bg);
+        return result;
+    }
+
+    private EditText editor(String hint, int height) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setTextColor(WHITE);
+        field.setHintTextColor(0xFF617E99);
+        field.setTextSize(14);
+        field.setGravity(Gravity.TOP);
+        field.setPadding(dp(12), dp(14), dp(12), dp(14));
+        field.setMinHeight(dp(height));
+        field.setSingleLine(false);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF0A1728);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), 0xFF2C4B65);
+        field.setBackground(bg);
+        return field;
+    }
+
+    private TextView text(String str, int sp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(str);
+        view.setTextColor(color);
+        view.setTextSize(sp);
+        view.setLineSpacing(dp(3), 1f);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private Button button(String label, boolean primary) {
+        Button btn = new Button(this);
+        btn.setText(label);
+        btn.setAllCaps(false);
+        btn.setTextSize(14);
+        btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        btn.setTextColor(primary ? 0xFF051525 : WHITE);
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            primary ? new int[]{0xFF26D8F7, 0xFF45A4FF} : new int[]{0xFF203D59, 0xFF1A304A});
+        bg.setCornerRadius(dp(13));
+        btn.setBackground(bg);
+        btn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        btn.setMinHeight(dp(53));
+        return btn;
+    }
+
+    private void add(LinearLayout parent, View child, int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(top);
+        parent.addView(child, params);
+    }
+
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+}
