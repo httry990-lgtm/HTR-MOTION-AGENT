@@ -5,7 +5,13 @@
 import { withSupabase } from "npm:@supabase/server@1";
 
 type Action = { type: string; [key: string]: unknown };
-type Input = { description?: unknown; media_paths?: unknown };
+type Input = {
+  description?: unknown;
+  media_paths?: unknown;
+  mode?: unknown;
+  screenshot_jpeg?: unknown;
+  history?: unknown;
+};
 
 const BUCKET = "htr-references";
 // The former 2.5 Flash model is access-limited for newly created Google projects.
@@ -79,6 +85,22 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+const SYSTEM_VISUAL = [
+  "أنت وكيل HTR للتعامل مع شاشة Alight Motion الظاهرة في الصورة المرفقة فقط.",
+  "أعد JSON فقط: {summary:string,notes:string,confidence:number,done:boolean,steps:[]}.",
+  "قيّم الشاشة المرئية الحالية واختر خطوة صغيرة واحدة فقط (بالضبط عنصر واحد في steps) أو أعد [] إذا لم تتأكد.",
+  "إذا اكتمل المطلوب أعد done=true وsteps=[] ولا تدّع نجاحًا لم يظهر بالشاشة.",
+  "التزم بحقل الوصف الأساسي، ولا تغيّر حسابات أو إعدادات أمنية أو تشتري خدمات أو تحذف مشاريع.",
+  "لا تختلق الإحداثيات. tap(x,y) وswipe(...): الإحداثيات نسب من أبعاد الصورة الحالية 0..1.",
+  "اختر tapText فقط إذا ظهر نص العنصر واضحًا وقابلًا للضغط. استخدم tap للأيقونات الرسومية.",
+  "استخدم inputText فقط إذا كان مربع تحرير النص موجودًا بوضوح. لا تتعامل مع حقول كلمات المرور.",
+  "أنواع الخطوة: tap, tapText, inputText, swipe, back, wait؛ لا تتجاوز خطوة واحدة.",
+  "إذا كانت الشاشة غير متوافقة أو بها لوحة إعدادات دفع أو بيانات شخصية، أعد steps=[]",
+  "إذا كنت غير متأكد فأعد steps=[] وconfidence=0، واشرح في notes لماذا يجب التوقف.",
+  "لا تستخدم back إلا عند الضرورة دون مغادرة مشروع قائم، ولا تستخدم تصدير قبل التحقق من التصميم.",
+  "لا تعتمد على نتائج قديمة؛ استند إلى الصورة الحالية وحدها. استخدم سجل الخطوات لتجنب الدوران."
+].join("\n");
+
 const SYSTEM = [
   "أنت مخطط تصميم HTR AI MOTION لتطبيق Alight Motion على Android.",
   "اكتب JSON فقط بالشكل {summary:string,notes:string,requires_review:boolean,steps:[]}.",
@@ -106,17 +128,31 @@ export default {
       return error(401, "AUTH_REQUIRED");
 
     const length = Number(req.headers.get("content-length") ?? "0");
-    if (length > 24000) return error(413, "REQUEST_TOO_LARGE");
+    if (length > 760000) return error(413, "REQUEST_TOO_LARGE");
     let payload: Input;
     try {
       const raw = await req.text();
-      if (raw.length > 16000) return error(413, "REQUEST_TOO_LARGE");
+      if (raw.length > 740000) return error(413, "REQUEST_TOO_LARGE");
       payload = JSON.parse(raw);
     } catch { return error(400, "BAD_JSON"); }
     if (!payload || typeof payload !== "object") return error(400, "BAD_INPUT");
     const description = payload.description;
+    const visual = payload.mode === "visual_step";
+    if (payload.mode != null && payload.mode !== "visual_step")
+      return error(400, "INVALID_MODE");
     if (typeof description !== "string" || description.trim().length < 10 ||
         description.length > 4000) return error(400, "DESCRIPTION_10_TO_4000_CHARS");
+    if (visual) {
+      if (typeof payload.screenshot_jpeg !== "string" ||
+          payload.screenshot_jpeg.length < 300 ||
+          payload.screenshot_jpeg.length > 700000 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(payload.screenshot_jpeg)) {
+        return error(400, "SCREENSHOT_REQUIRED");
+      }
+      if (!Array.isArray(payload.history) || payload.history.length > 5 ||
+          !payload.history.every((item) => typeof item === "string" &&
+            item.length <= 240)) return error(400, "INVALID_HISTORY");
+    }
 
     const media = payload.media_paths ?? [];
     if (!Array.isArray(media) || media.length > 3 ||
@@ -128,6 +164,18 @@ export default {
 
     // Private RLS-scoped downloads: another user's files are inaccessible.
     const parts: Array<Record<string, unknown>> = [{ text: description }];
+    if (visual) {
+      parts.push({
+        text: "آخر الإجراءات: " + JSON.stringify(payload.history) +
+          "\nالصورة التالية ملتقطة من Alight Motion بعد موافقة المستخدم."
+      });
+      parts.push({
+        inlineData: {
+          mimeType: "image/jpeg",
+          data: payload.screenshot_jpeg
+        }
+      });
+    }
     let totalBytes = 0;
     for (const path of media as string[]) {
       const { data: blob, error: downloadErr } =
@@ -158,11 +206,11 @@ export default {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM }] },
+          systemInstruction: { parts: [{ text: visual ? SYSTEM_VISUAL : SYSTEM }] },
           contents: [{ role: "user", parts }],
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: 3072,
+            maxOutputTokens: visual ? 1100 : 3072,
             temperature: 0.15
           }
         }),
@@ -227,6 +275,29 @@ export default {
     if (!steps || typeof obj.summary !== "string" || typeof obj.notes !== "string") {
       console.warn("HTR Gemini plan validation failed", { model: MODEL });
       return error(502, "INVALID_PLAN");
+    }
+    if (visual) {
+      if (steps.length > 1 || typeof obj.done !== "boolean" ||
+          typeof obj.confidence !== "number" ||
+          !Number.isFinite(obj.confidence) ||
+          obj.confidence < 0 || obj.confidence > 1)
+        return error(502, "INVALID_VISUAL_DECISION");
+      const safeStep = steps[0];
+      if (safeStep && (safeStep.type === "tap" || safeStep.type === "swipe")) {
+        const ys = safeStep.type === "tap"
+          ? [Number(safeStep.y)] : [Number(safeStep.y1), Number(safeStep.y2)];
+        if (ys.some(y => y < 0.025 || y > 0.975))
+          return error(502, "UNSAFE_SCREEN_COORDINATES");
+      }
+      return Response.json({
+        ok: true, mode: "visual_step", model: MODEL,
+        summary: obj.summary.slice(0, 240),
+        notes: obj.notes.slice(0, 450),
+        confidence: obj.confidence,
+        done: obj.done,
+        steps: obj.confidence >= 0.70 && !obj.done ? steps : [],
+        auto_execution_session: "requires_user_confirmed_accessibility_session"
+      });
     }
     return Response.json({
       ok: true,
