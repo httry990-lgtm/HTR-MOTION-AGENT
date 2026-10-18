@@ -13,6 +13,8 @@ import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Toast;
 import android.widget.TextView;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -25,6 +27,7 @@ public class AgentService extends AccessibilityService {
     private List<Plan.Step> plan;
     private int index;
     private boolean running;
+    private boolean armed;
     private WindowManager manager;
     private TextView stopOverlay;
 
@@ -39,18 +42,36 @@ public class AgentService extends AccessibilityService {
     }
     @Override public void onInterrupt() { stopPlan("توقفت خدمة إمكانية الوصول."); }
 
+    /**
+     * Prepare a plan without reopening the target app.
+     * The user switches back to the existing Alight Motion editor and
+     * explicitly starts execution with the accessibility overlay.
+     */
+    public void armPlan(List<Plan.Step> steps) {
+        handler.removeCallbacksAndMessages(null);
+        this.plan = steps;
+        this.index = 0;
+        this.running = false;
+        this.armed = true;
+        setStatus("الخطة جاهزة. ارجع إلى Alight Motion واضغط ▶ تشغيل HTR.");
+        showControlOverlay();
+    }
+
+    /** Legacy mode: the calling activity launches Alight Motion's home screen. */
     public void startPlan(List<Plan.Step> steps) {
         handler.removeCallbacksAndMessages(null);
         this.plan = steps;
         this.index = 0;
+        this.armed = false;
         this.running = true;
         setStatus("تم بدء الخطة...");
-        showStopOverlay();
+        showControlOverlay();
         handler.postDelayed(this::next, 2200);
     }
 
     public void stopPlan(String reason) {
         running = false;
+        armed = false;
         handler.removeCallbacksAndMessages(null);
         hideStopOverlay();
         setStatus(reason);
@@ -73,10 +94,8 @@ public class AgentService extends AccessibilityService {
                 return;
             }
 
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            String foreground = root == null || root.getPackageName() == null
-                ? "" : root.getPackageName().toString();
-            if (!TARGET.equals(foreground)) {
+            AccessibilityNodeInfo root = findTargetRoot();
+            if (root == null) {
                 stopPlan("أُوقف التنفيذ لأن Alight Motion ليس التطبيق المفتوح.");
                 return;
             }
@@ -163,13 +182,38 @@ public class AgentService extends AccessibilityService {
     private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo root) {
         ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
         q.add(root);
+        AccessibilityNodeInfo candidate = null;
+        int candidates = 0;
         int max = 0;
         while (!q.isEmpty() && max++ < 500) {
             AccessibilityNodeInfo node = q.remove();
-            if (node.isEditable() && node.isFocused()) return node;
+            if (node.isEditable() && !node.isPassword()) {
+                if (node.isFocused()) return node;
+                candidate = node;
+                candidates++;
+            }
             for (int i = 0; i < node.getChildCount(); i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child != null) q.add(child);
+            }
+        }
+        // If the app exposes exactly one editable field, safely use it even
+        // when switching tasks removed the keyboard's focus indicator.
+        return candidates == 1 ? candidate : null;
+    }
+
+    private AccessibilityNodeInfo findTargetRoot() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && TARGET.contentEquals(root.getPackageName())) return root;
+        // The keyboard may be the active window. Search visible app windows
+        // without interacting with any unrelated app or keyboard elements.
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows != null) {
+            for (AccessibilityWindowInfo window : windows) {
+                if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo current = window.getRoot();
+                if (current != null && TARGET.contentEquals(current.getPackageName()))
+                    return current;
             }
         }
         return null;
@@ -202,21 +246,36 @@ public class AgentService extends AccessibilityService {
         if (!started) stopPlan("لم يقبل Android حركة اللمس.");
     }
 
-    private void showStopOverlay() {
+    private void showControlOverlay() {
         hideStopOverlay();
         try {
             manager = (WindowManager) getSystemService(WINDOW_SERVICE);
             stopOverlay = new TextView(this);
-            stopOverlay.setText("■ إيقاف HTR");
+            stopOverlay.setText(armed ? "▶ تشغيل HTR" : "■ إيقاف HTR");
             stopOverlay.setTextColor(0xFFFFFFFF);
             stopOverlay.setTextSize(14);
             stopOverlay.setGravity(Gravity.CENTER);
             stopOverlay.setPadding(30, 18, 30, 18);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFAC243A);
+            bg.setColor(armed ? 0xFF008F77 : 0xFFAC243A);
             bg.setCornerRadius(18);
             stopOverlay.setBackground(bg);
-            stopOverlay.setOnClickListener(v -> stopPlan("تم إيقاف التنفيذ من الزر العائم."));
+            stopOverlay.setOnClickListener(v -> {
+                if (armed) {
+                    if (findTargetRoot() == null) {
+                        setStatus("ارجع إلى شاشة Alight Motion قبل الضغط على تشغيل.");
+                        Toast.makeText(this, "افتح مشروع Alight Motion أولاً.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    armed = false;
+                    running = true;
+                    setStatus("جاري تنفيذ الخطوات داخل المشروع المفتوح...");
+                    showControlOverlay();
+                    handler.postDelayed(this::next, 500);
+                } else if (running) {
+                    stopPlan("تم إيقاف التنفيذ من الزر العائم.");
+                }
+            });
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -225,9 +284,9 @@ public class AgentService extends AccessibilityService {
             p.gravity = Gravity.TOP | Gravity.END;
             p.y = 135;
             manager.addView(stopOverlay, p);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
             stopOverlay = null;
-            // The stop button in the main activity is still available if the overlay is blocked.
+            stopPlan("تعذر عرض زر التحكم العائم. تأكد من إعدادات إمكانية الوصول.");
         }
     }
 
