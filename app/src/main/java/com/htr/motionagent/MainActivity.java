@@ -2,10 +2,14 @@ package com.htr.motionagent;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -20,6 +24,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String TARGET = "com.alightcreative.motion";
+    private static final String PLANNER_URL = "https://htr-gemini-bridge.elven-titan-1097.chatgpt.site/motion";
     private static final int BG = Color.rgb(8, 17, 32);
     private static final int SURFACE = Color.rgb(17, 32, 52);
     private static final int CYAN = Color.rgb(35, 201, 244);
@@ -72,13 +77,28 @@ public class MainActivity extends Activity {
         add(goalPanel, briefInput, 10);
         add(column, goalPanel, 18);
 
+        LinearLayout plannerPanel = panel();
+        plannerPanel.addView(text("03   تخطيط التصميم باستخدام Gemini", 16, WHITE, true));
+        add(plannerPanel, text("يُفتح HTR Gemini Bridge في متصفح آمن لتسجيل الدخول ورفع الصور والفيديوهات. لا يُرسل التطبيق ملفاتك تلقائيًا ولا يحتوي على مفتاح API.", 12, 0xFF95AAC3, false), 7);
+        Button planner = button("فتح مخطط HTR Gemini Bridge", true);
+        planner.setOnClickListener(v -> openPlanner());
+        add(plannerPanel, planner, 10);
+        Button prompt = button("نسخ وصف التصميم وتعليمات خطة التنفيذ", false);
+        prompt.setOnClickListener(v -> copyPlannerPrompt());
+        add(plannerPanel, prompt, 9);
+        add(plannerPanel, text("بعد إنتاج خطة JSON من الموقع، انسخها وارجع إلى HTR واستوردها من الحافظة. يجب مراجعتها والموافقة عليها قبل التنفيذ.", 12, 0xFF95AAC3, false), 9);
+        add(column, plannerPanel, 18);
+
         LinearLayout planPanel = panel();
-        planPanel.addView(text("03   خطوات التنفيذ", 16, WHITE, true));
+        planPanel.addView(text("04   خطوات التنفيذ", 16, WHITE, true));
         add(planPanel, text("أوامر تجريبية: انتظر 2000 / اضغط على + / اكتب مرحباً / رجوع. للضغط بالإحداثيات أو السحب، استخدم JSON.", 12, 0xFF95AAC3, false), 8);
         stepsInput = editor("انتظر 2000\nاضغط على +", 180);
         stepsInput.setText(getPreferences(0).getString("steps", "انتظر 1800"));
         stepsInput.setTextDirection(View.TEXT_DIRECTION_LTR);
         add(planPanel, stepsInput, 10);
+        Button importPlan = button("استيراد خطة Gemini من الحافظة", true);
+        importPlan.setOnClickListener(v -> importPlanFromClipboard());
+        add(planPanel, importPlan, 10);
         Button sample = button("إدراج نموذج JSON", false);
         sample.setOnClickListener(v -> stepsInput.setText("{\n  \"steps\": [\n    {\"type\":\"wait\",\"ms\":1500},\n    {\"type\":\"tap\",\"x\":0.5,\"y\":0.85}\n  ]\n}"));
         add(planPanel, sample, 10);
@@ -102,8 +122,83 @@ public class MainActivity extends Activity {
         });
         add(column, stop, 12);
 
-        add(column, text("النسخة 0.2 • تنفيذ محلي بلا اتصال بخادم • لا تستخدم بيانات أو مفاتيح API • تعمل داخل Alight Motion فقط", 12, 0xFF70869F, false), 18);
+        add(column, text("النسخة 0.3 • Gemini عبر متصفح محمي • التنفيذ محلي بعد موافقتك • لا يوجد مفتاح API داخل التطبيق", 12, 0xFF70869F, false), 18);
         setContentView(scroll);
+    }
+
+    private void openPlanner() {
+        try {
+            // Authentication, media uploads, and Gemini remain inside the trusted
+            // browser context of the existing Sites deployment.
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(PLANNER_URL));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر فتح الموقع. افتحه من المتصفح.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyPlannerPrompt() {
+        String brief = briefInput.getText().toString().trim();
+        if (brief.isEmpty()) {
+            briefInput.setError("اكتب وصف التصميم أولًا");
+            return;
+        }
+        String request = "أريد خطة تنفيذ تجريبية لبرنامج Alight Motion بناءً على الفكرة التالية:\n"
+            + brief + "\n"
+            + "حلل الملفات التي أرفعها داخل هذا الموقع. أعد في النهاية خطة JSON واحدة فقط "
+            + "بالمفتاح steps ومصفوفة لا تتجاوز 40 خطوة. الأنواع المسموحة: "
+            + "wait مع ms بين 100 و10000، tap مع x,y كنسبة بين 0 و1، "
+            + "swipe مع x1,y1,x2,y2,duration، tapText مع text، "
+            + "inputText مع text، back. لا تخمن الإحداثيات لشاشات لم تشاهدها؛ "
+            + "اذكر حين يلزم التوقف وطلب لقطة شاشة بدل الضغط العشوائي. "
+            + "لا تنفذ الضغطات بنفسك. تجنب أي خدمات أو مؤثرات مدفوعة.";
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("HTR Gemini Planner Prompt", request));
+        saveInputs();
+        Toast.makeText(this, "تم نسخ الطلب. الصقه في مخطط Gemini.", Toast.LENGTH_LONG).show();
+    }
+
+    private void importPlanFromClipboard() {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null || !clipboard.hasPrimaryClip()) {
+            Toast.makeText(this, "الحافظة فارغة.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return;
+        CharSequence received = clip.getItemAt(0).coerceToText(this);
+        if (received == null) return;
+        String candidate = received.toString().trim();
+        if (candidate.length() > 18000) {
+            Toast.makeText(this, "الخطة طويلة جدًا.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (candidate.startsWith("```")) {
+            int firstBreak = candidate.indexOf('\n');
+            int closing = candidate.lastIndexOf("```");
+            if (firstBreak > 0 && closing > firstBreak)
+                candidate = candidate.substring(firstBreak + 1, closing).trim();
+        }
+        try {
+            final List<Plan.Step> steps = Plan.parse(candidate);
+            final String verified = candidate;
+            new AlertDialog.Builder(this)
+                .setTitle("استيراد خطة Gemini؟")
+                .setMessage("الخطة تحتوي على " + steps.size()
+                    + " خطوة. هذا الاستيراد لا يبدأ التنفيذ. تحقق من الإحداثيات قبل موافقتك.")
+                .setPositiveButton("استيراد", (dialog, which) -> {
+                    stepsInput.setText(verified);
+                    saveInputs();
+                    Toast.makeText(this, "استوردت الخطة. راجعها قبل البدء.", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                .setTitle("خطة غير قابلة للتنفيذ")
+                .setMessage("يجب أن تحتوي الحافظة على JSON صحيح أو أوامر HTR المدعومة. الخطأ: " + e.getMessage())
+                .setPositiveButton("حسنًا", null).show();
+        }
     }
 
     private void startPlan(boolean existingProject) {
