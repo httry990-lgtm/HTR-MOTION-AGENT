@@ -39,7 +39,7 @@ function validateActions(input: unknown): Action[] | null {
     const s = raw as Record<string, unknown>;
     switch (s.type) {
       case "wait":
-        if (!Number.isInteger(s.ms) || Number(s.ms) < 100 || Number(s.ms) > 10000) return null;
+        if (typeof s.ms !== "number" || !Number.isInteger(s.ms) || s.ms < 100 || s.ms > 10000) return null;
         output.push({ type: "wait", ms: s.ms });
         break;
       case "tapText":
@@ -53,7 +53,7 @@ function validateActions(input: unknown): Action[] | null {
         break;
       case "swipe":
         if (![s.x1, s.y1, s.x2, s.y2].every(fractional) ||
-            !Number.isInteger(s.duration) || Number(s.duration) < 100 || Number(s.duration) > 1500) return null;
+            typeof s.duration !== "number" || !Number.isInteger(s.duration) || s.duration < 100 || s.duration > 1500) return null;
         output.push({ type: "swipe", x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2, duration: s.duration });
         break;
       case "back":
